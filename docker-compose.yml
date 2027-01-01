@@ -1,0 +1,12 @@
+services:
+  # 单机演示部署：仅应用容器，数据存 SQLite（卷挂载 data/），无需外部数据库/Redis。
+  app:
+    build: ./server
+    environment:
+      APP_ADDR: ":8080"
+      DB_DSN: "file:/app/data/story.db?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"
+      DEV_MODE: "true"
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/app/data

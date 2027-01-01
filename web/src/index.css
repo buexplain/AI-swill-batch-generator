@@ -1,0 +1,37 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ink-950: #0c1116;
+  --color-ink-900: #121922;
+  --color-ink-800: #1b2530;
+  --color-ink-700: #26323f;
+  --color-ink-500: #55647a;
+  --color-ink-300: #93a3b8;
+  --color-ink-100: #dde5ee;
+  --color-ink-50: #f2f6fa;
+  --color-accent: #c9a15c;
+  --color-accent-soft: #e8d5ae;
+}
+
+html, body, #root {
+  height: 100%;
+}
+
+body {
+  background: var(--color-ink-950);
+  color: var(--color-ink-100);
+  font-family: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: var(--color-ink-700); border-radius: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+
+/* 打字机光标 */
+.cursor-blink::after {
+  content: "▊";
+  color: var(--color-accent);
+  animation: blink 1s step-start infinite;
+  margin-left: 2px;
+}
+@keyframes blink { 50% { opacity: 0; } }

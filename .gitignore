@@ -1,0 +1,33 @@
+# 本地密钥与敏感配置
+.env
+server/.master_key
+*.local
+
+# Go 构建产物
+server/story-server
+server/app
+*.exe
+
+# 前端
+web/node_modules
+web/dist
+
+# 数据与日志
+exports/
+*.log
+
+# 嵌入的前端产物（由 npm run build:embed 从 web/dist 拷贝生成）
+server/webdist
+
+# 运行期数据（SQLite 库 / 导出产物 / 主密钥）
+data/
+
+# IDE
+.idea/
+
+# 工作区智能体数据
+.workbuddy/
+
+# 根目录运行残留（主密钥写在运行目录、旧版开发库）
+.master_key
+story.db*
