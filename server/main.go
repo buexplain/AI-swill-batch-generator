@@ -24,6 +24,7 @@ import (
 	"story/internal/engine"
 	"story/internal/export"
 	"story/internal/llm"
+	"story/internal/mailsender"
 	"story/internal/story"
 	"story/internal/usage"
 	"story/internal/user"
@@ -59,7 +60,20 @@ func main() {
 		os.Exit(1)
 	}
 
-	authSvc := auth.NewService(box.JWTSecret(), nil) // sender=nil：开发模式验证码打日志
+	// 验证码投递：SMTP 配置齐全走真发信，否则开发模式（验证码打日志）。
+	var mailSender auth.Sender
+	switch {
+	case cfg.SMTP.Ready:
+		mailSender = mailsender.New(mailsender.Config{
+			Host: cfg.SMTP.Host, Port: cfg.SMTP.Port,
+			Username: cfg.SMTP.Username, Password: cfg.SMTP.Password, From: cfg.SMTP.From,
+		})
+		slog.Default().Info("SMTP 验证码发信已启用", "host", cfg.SMTP.Host, "port", cfg.SMTP.Port, "from", cfg.SMTP.From)
+	case cfg.SMTP.Partial:
+		slog.Default().Warn("SMTP 配置不完整（需要 SMTP_HOST/SMTP_USERNAME/SMTP_PASSWORD/SMTP_FROM），退回开发模式：验证码打日志")
+	}
+
+	authSvc := auth.NewService(box.JWTSecret(), mailSender)
 	users := user.NewService(dao, box)
 	keys := apikey.NewService(dao, box)
 	meter := usage.NewMeter(dao)

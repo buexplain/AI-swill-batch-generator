@@ -16,7 +16,21 @@ type Config struct {
 	Addr      string
 	DBDSN     string
 	DevMode   bool
-	MasterKey []byte // 32 字节 AES-GCM 主密钥，同时派生 JWT secret
+	MasterKey []byte     // 32 字节 AES-GCM 主密钥，同时派生 JWT secret
+	SMTP      SMTPConfig // 验证码邮件发信配置
+}
+
+// SMTPConfig SMTP 发信配置；敏感凭据只存环境变量，不写库。
+type SMTPConfig struct {
+	Host     string
+	Port     string
+	Username string
+	Password string
+	From     string
+	// Ready 四个必填项齐全，可以发信。
+	Ready bool
+	// Partial 有部分配置但未齐全（启动时告警退回日志模式）。
+	Partial bool
 }
 
 const (
@@ -40,6 +54,18 @@ func Load(masterKeyDir string) (*Config, error) {
 		DBDSN:   zcconfig.Env[string]("DB_DSN", defaultDSN),
 		DevMode: zcconfig.Env[bool]("DEV_MODE", false),
 	}
+
+	// SMTP 验证码发信：Host、Username、Password、From 任一为空则退回开发模式（验证码打日志）。
+	c.SMTP = SMTPConfig{
+		Host:     zcconfig.Env[string]("SMTP_HOST", ""),
+		Port:     zcconfig.Env[string]("SMTP_PORT", "465"),
+		Username: zcconfig.Env[string]("SMTP_USERNAME", ""),
+		Password: zcconfig.Env[string]("SMTP_PASSWORD", ""),
+		From:     zcconfig.Env[string]("SMTP_FROM", ""),
+	}
+	c.SMTP.Ready = c.SMTP.Host != "" && c.SMTP.Username != "" && c.SMTP.Password != "" && c.SMTP.From != ""
+	c.SMTP.Partial = !c.SMTP.Ready && (c.SMTP.Host != "" || c.SMTP.Username != "" ||
+		c.SMTP.Password != "" || c.SMTP.From != "")
 
 	key, err := loadOrCreateMasterKey(masterKeyDir)
 	if err != nil {
