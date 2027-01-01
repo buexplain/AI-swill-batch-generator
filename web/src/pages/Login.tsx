@@ -26,13 +26,18 @@ export default function Login() {
     }
   }
 
-  async function login() {
+  async function login(codeArg?: string) {
+    const finalCode = codeArg ?? code
+    if (finalCode.length !== 6) {
+      setErr('请输入完整的 6 位数字验证码')
+      return
+    }
     setErr(null)
     setBusy(true)
     try {
       const res = await api<{ token: string }>('POST', '/auth/login', {
         email: email.trim(),
-        code: code.trim(),
+        code: finalCode.trim(),
       })
       setToken(res.token)
       nav('/')
@@ -64,22 +69,28 @@ export default function Login() {
             </Button>
           ) : (
             <>
-              <Field label="验证码（6 位）">
+              <Field label="验证码（输入 6 位数字后自动登录）">
                 <Input
+                  inputMode="numeric"
                   placeholder="000000"
                   value={code}
-                  onChange={(e) => setCode(e.target.value)}
+                  onChange={(e) => {
+                    // 防呆：只保留数字，最多 6 位
+                    const digits = e.target.value.replace(/\D/g, '').slice(0, 6)
+                    setCode(digits)
+                    if (digits.length === 6) login(digits)
+                  }}
                   onKeyDown={(e) => e.key === 'Enter' && code.length === 6 && login()}
                 />
               </Field>
               <p className="text-xs text-ink-500">
-                演示部署未接入邮件服务，验证码打印在服务端日志（关键字：验证码）。
+                验证码已发送到 {email}，10 分钟内有效；输满 6 位数字自动提交。
               </p>
               <div className="flex gap-2">
                 <Button className="flex-1" onClick={() => setSent(false)}>
                   换邮箱
                 </Button>
-                <Button variant="primary" className="flex-1" disabled={code.length < 6 || busy} onClick={login}>
+                <Button variant="primary" className="flex-1" disabled={busy} onClick={() => login()}>
                   {busy ? <Spinner /> : '登录'}
                 </Button>
               </div>
