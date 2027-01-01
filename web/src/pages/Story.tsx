@@ -26,14 +26,21 @@ export default function Story() {
   const [tab, setTab] = useState<'chapters' | 'bible'>('chapters')
   const [err, setErr] = useState<string | null>(null)
   const [exporting, setExporting] = useState(false)
+  const [drafting, setDrafting] = useState(false)
 
   const load = useCallback(async () => {
     try {
       const res = await api<{ story: StoryItem; chapters: ChapterView[] }>('GET', `/stories/${storyId}`)
       setStory(res.story)
       setChapters(res.chapters)
-      // 初始化/演绎期间轮询；章节为空也轮询兜底（上限 60 次 ≈ 5 分钟）。
-      if (res.story.status === 'init' || res.story.status === 'simulating' || res.chapters.length === 0) {
+      // 初始化/演绎/材料生成期间轮询；章节为空也轮询兜底（上限 60 次 ≈ 5 分钟）。
+      const generating = res.chapters.some((c) => c.status === 'material_generating')
+      if (
+        res.story.status === 'init' ||
+        res.story.status === 'simulating' ||
+        generating ||
+        res.chapters.length === 0
+      ) {
         if (pollCount < 60) {
           pollCount++
           setTimeout(load, 5000)
@@ -67,6 +74,26 @@ export default function Story() {
       setErr(e instanceof Error ? e.message : String(e))
     } finally {
       setExporting(false)
+    }
+  }
+
+  // 最后一章已定稿且没有「可继续」的下一章时，展示写下一章入口。
+  const last = chapters.length > 0 ? chapters[chapters.length - 1] : null
+  const showDraftNext =
+    last !== null &&
+    (last.status === 'final' || last.status === 'material_failed')
+
+  async function draftNext() {
+    setErr(null)
+    setDrafting(true)
+    try {
+      await api<{ chapter_id: number }>('POST', `/stories/${storyId}/chapters/draft-next`)
+      pollCount = 0
+      load()
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e))
+    } finally {
+      setDrafting(false)
     }
   }
 
@@ -135,17 +162,52 @@ export default function Story() {
           {chapters.length === 0 ? (
             <Empty text="章节生成中……" />
           ) : (
-            chapters.map((c) => (
-              <Link key={c.id} to={`/stories/${storyId}/chapters/${c.id}`}>
-                <Card className="flex items-center justify-between transition-colors hover:border-accent">
-                  <div>
-                    <span className="mr-3 font-mono text-xs text-ink-500">第 {c.num} 章</span>
-                    <span className="font-serif text-lg text-ink-50">{c.title}</span>
-                  </div>
-                  <StatusBadge status={c.status} />
-                </Card>
-              </Link>
-            ))
+            <>
+              {chapters.map((c) => (
+                <div key={c.id}>
+                  {c.status === 'material_generating' ? (
+                    <Card className="flex items-center justify-between border-accent/40">
+                      <div className="flex items-center gap-3 text-sm text-accent-soft">
+                        <Spinner /> 导演正在规划第 {c.num} 章材料（强模型，约 1~3 分钟）……
+                      </div>
+                    </Card>
+                  ) : c.status === 'material_failed' ? (
+                    <Card className="flex items-center justify-between border-red-900">
+                      <div>
+                        <span className="mr-3 font-mono text-xs text-ink-500">第 {c.num} 章</span>
+                        <span className="font-serif text-lg text-ink-50">{c.title}</span>
+                      </div>
+                      <span className="text-sm text-red-200">材料起草失败，可点击下方按钮重试</span>
+                    </Card>
+                  ) : (
+                    <Link to={`/stories/${storyId}/chapters/${c.id}`}>
+                      <Card className="flex items-center justify-between transition-colors hover:border-accent">
+                        <div>
+                          <span className="mr-3 font-mono text-xs text-ink-500">第 {c.num} 章</span>
+                          <span className="font-serif text-lg text-ink-50">{c.title}</span>
+                        </div>
+                        <StatusBadge status={c.status} />
+                      </Card>
+                    </Link>
+                  )}
+                </div>
+              ))}
+              {showDraftNext && (
+                <div className="pt-2">
+                  <Button onClick={draftNext} disabled={drafting}>
+                    {drafting ? (
+                      <>
+                        <Spinner /> 起草中……
+                      </>
+                    ) : last?.status === 'final' ? (
+                      '✍ 写下一章'
+                    ) : (
+                      '↻ 重试起草下一章'
+                    )}
+                  </Button>
+                </div>
+              )}
+            </>
           )}
         </div>
       ) : (

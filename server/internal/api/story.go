@@ -3,6 +3,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"os"
@@ -38,6 +39,7 @@ func registerStoryRoutes(r *zchttp.Router, d Deps) {
 	sg.GET("/{id}/chapters", listChapters(d))
 	sg.GET("/{id}/bible", getBible(d))
 	sg.POST("/{id}/export", exportStory(d))
+	sg.POST("/{id}/chapters/draft-next", draftNextChapter(d))
 
 	ch := r.Group("/chapters", d.Auth.Middleware())
 	ch.GET("/{id}/materials", getMaterials(d))
@@ -314,11 +316,58 @@ func patchDraft(d Deps) func(context.Context, patchDraftReq) (draftRes, error) {
 
 func finalizeChapter(d Deps) func(context.Context, idParam) (finalizeRes, error) {
 	return func(ctx context.Context, req idParam) (finalizeRes, error) {
-		status, err := d.Stories.Finalize(ctx, auth.UserIDFromContext(ctx), req.ID)
+		userID := auth.UserIDFromContext(ctx)
+		status, err := d.Stories.Finalize(ctx, userID, req.ID)
 		if err != nil {
 			return finalizeRes{}, statusFromNotFound(err)
 		}
+		// 定稿后自动起草下一章（异步，导演读取卷纲/大事记/流水账装配材料）。
+		go autoDraftNext(d, userID, req.ID)
 		return finalizeRes{Status: status}, nil
+	}
+}
+
+// chapterIDOf 定稿的章节所属故事 ID（用于自动起草）。
+func autoDraftNext(d Deps, userID, chapterID int64) {
+	bg, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	defer cancel()
+	row, err := d.Stories.GetChapterRow(bg, chapterID)
+	if err != nil {
+		return
+	}
+	resolved, err := d.LLM.ClientFor(bg, userID)
+	if err != nil {
+		slog.Default().Error("自动起草下一章失败（密钥不可用）", "err", err, "story_id", row.StoryID)
+		return
+	}
+	if _, err := d.Stories.DraftNextChapter(bg, resolved.Client, resolved.Models, userID, row.StoryID); err != nil {
+		if errors.Is(err, story.ErrNextExists) {
+			return
+		}
+		slog.Default().Error("自动起草下一章失败", "err", err, "story_id", row.StoryID)
+	}
+}
+
+type draftNextRes struct {
+	ChapterID int64 `json:"chapter_id"`
+}
+
+// draftNextChapter 手动触发下一章起草（重试失败残留或提前规划）。
+func draftNextChapter(d Deps) func(context.Context, idParam) (draftNextRes, error) {
+	return func(ctx context.Context, req idParam) (draftNextRes, error) {
+		userID := auth.UserIDFromContext(ctx)
+		resolved, err := d.LLM.ClientFor(ctx, userID)
+		if err != nil {
+			return draftNextRes{}, NewStatusError(http.StatusBadRequest, "尚未配置可用的大模型密钥，请先在设置中添加", err)
+		}
+		chapterID, err := d.Stories.DraftNextChapter(ctx, resolved.Client, resolved.Models, userID, req.ID)
+		if errors.Is(err, story.ErrNextExists) {
+			return draftNextRes{}, NewStatusError(http.StatusConflict, "下一章已存在", err)
+		}
+		if err != nil {
+			return draftNextRes{}, statusFromNotFound(err)
+		}
+		return draftNextRes{ChapterID: chapterID}, nil
 	}
 }
 
