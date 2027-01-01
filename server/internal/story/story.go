@@ -75,7 +75,7 @@ func (s *Service) Create(ctx context.Context, userID int64, req CreateReq) (int6
 		Title:       req.Title,
 		Genre:       req.Genre,
 		StyleGuide:  req.StyleGuide,
-		Status:      "active",
+		Status:      "init",
 		Mode:        "manual",
 		Protagonist: protagonistID,
 		Budget:      200000,
@@ -204,6 +204,10 @@ func (s *Service) InitPipeline(ctx context.Context, client *llm.Client, models l
 		return fmt.Errorf("story: 章纲 JSON 解析失败: %w", err)
 	}
 	if err := s.saveOutlineAndChapter1(ctx, storyID, plan); err != nil {
+		return err
+	}
+	// 流水线全部成功后转入 active，前端的 init 轮询由此收敛。
+	if err := s.SetStoryStatus(ctx, storyID, "active"); err != nil {
 		return err
 	}
 	return nil

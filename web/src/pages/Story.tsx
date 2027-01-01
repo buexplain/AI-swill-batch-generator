@@ -16,6 +16,8 @@ const BIBLE_LABELS: Record<string, string> = {
   'events-ledger': '大事记',
 }
 
+let pollCount = 0
+
 export default function Story() {
   const { storyId } = useParams()
   const [story, setStory] = useState<StoryItem | null>(null)
@@ -30,9 +32,14 @@ export default function Story() {
       const res = await api<{ story: StoryItem; chapters: ChapterView[] }>('GET', `/stories/${storyId}`)
       setStory(res.story)
       setChapters(res.chapters)
-      if (res.story.status === 'init' || res.story.status === 'simulating') {
-        // 初始化/演绎期间轮询
-        setTimeout(load, 5000)
+      // 初始化/演绎期间轮询；章节为空也轮询兜底（上限 60 次 ≈ 5 分钟）。
+      if (res.story.status === 'init' || res.story.status === 'simulating' || res.chapters.length === 0) {
+        if (pollCount < 60) {
+          pollCount++
+          setTimeout(load, 5000)
+        }
+      } else {
+        pollCount = 0
       }
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e))
@@ -94,6 +101,9 @@ export default function Story() {
         <Card className="mb-5 border-accent/40">
           <div className="flex items-center gap-3 text-sm text-accent-soft">
             <Spinner /> 世界引擎正在构建世界观，导演正在起草卷纲与第一章材料……
+          </div>
+          <div className="mt-2 text-xs text-ink-500">
+            强模型带深度思考，通常需要 1~3 分钟；完成后本页会自动刷新，无需手动操作。
           </div>
         </Card>
       )}
